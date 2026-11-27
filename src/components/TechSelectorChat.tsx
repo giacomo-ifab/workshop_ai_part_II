@@ -114,11 +114,14 @@ export default function TechSelectorChat({
   useCaseSummary,
   onUseResult,
   onReady,
+  onRecommendation,
 }: {
   useCaseSummary?: string;
   onUseResult: (summary: string) => void;
   /** Chiamata una sola volta, alla prima comparsa del risultato. */
   onReady?: () => void;
+  /** Esito calcolato e risposte su cui si basa, a ogni aggiornamento (serve al PDF finale). */
+  onRecommendation?: (recommendation: TechnologyRecommendation, answers: FeasibilityAnswerMap) => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([
     { role: "assistant", content: INITIAL_MESSAGE_FEASIBILITY },
@@ -149,6 +152,11 @@ export default function TechSelectorChat({
     if (complete && recommendation) onReady?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [complete]);
+
+  useEffect(() => {
+    if (complete && recommendation) onRecommendation?.(recommendation, answers);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [complete, recommendation, answers]);
 
   async function sendMessage(text: string) {
     const testo = text.trim();

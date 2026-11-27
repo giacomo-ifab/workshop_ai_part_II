@@ -18,6 +18,7 @@ import {
   Submission,
 } from "@/lib/types";
 import { nowMs } from "@/lib/time";
+import type { FeasibilityAnswerMap, TechnologyRecommendation } from "@/config/techSelector";
 
 const DIMENSIONS: PriorityDimension[] = ["impact", "effort", "risk", "reuse"];
 
@@ -244,6 +245,10 @@ export default function Step5Priority({
   // resta sbloccato per sempre una volta raggiunto, e per chi aveva già inviato la
   // considerazione prima che questo passaggio esistesse (non li si blocca a ritroso).
   const [techReady, setTechReady] = useState(Boolean(reflection));
+  // Esito dell'assistente tecnologia, per la sezione "Tecnologia suggerita" del PDF.
+  const [technology, setTechnology] = useState<
+    { recommendation: TechnologyRecommendation; answers: FeasibilityAnswerMap } | undefined
+  >(undefined);
   // Dettatura vocale delle considerazioni: stesso microfono usato altrove
   // nell'app (Step 4, assistente tecnologia). L'hook va chiamato qui, prima
   // di qualunque return anticipato, per rispettare le regole degli hook.
@@ -300,6 +305,7 @@ export default function Step5Priority({
         block2,
         reflection,
         advice,
+        technology,
         now: nowMs(),
       });
     } finally {
@@ -436,6 +442,7 @@ export default function Step5Priority({
             useCaseSummary={useCaseSummary || undefined}
             onUseResult={applyTechResult}
             onReady={() => setTechReady(true)}
+            onRecommendation={(recommendation, answers) => setTechnology({ recommendation, answers })}
           />
         </div>
       </section>
