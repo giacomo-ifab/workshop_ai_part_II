@@ -136,7 +136,6 @@ export default function SessionPage({ params }: { params: Promise<{ code: string
 
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-8">
         <Step5Priority
-          key={`${submission.priority?.evaluatedAt ?? 0}-${submission.priorityReflection?.submittedAt ?? 0}`}
           participantName={identity.name}
           participantId={identity.participantId}
           code={code}

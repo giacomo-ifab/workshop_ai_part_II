@@ -160,6 +160,17 @@ describe("recommendTechnology — motore deterministico, mai generico su GenAI/A
     expect(conValidazioneUmana?.primary.key).not.toBe("aiAgent");
   });
 
+  it("con molte risposte 'non lo so' dà comunque un'indicazione provvisoria a fattibilità bassa", () => {
+    const rec = recommendTechnology({
+      outputAtteso: { dimension: "outputAtteso", value: "processoMultiStep" },
+      tipoDati: { dimension: "tipoDati", value: "nonSo", unknown: true },
+      autonomia: { dimension: "autonomia", value: "nonSo", unknown: true },
+    });
+    expect(rec).not.toBeNull();
+    expect(rec?.primary.confidence).toBe("bassa");
+    expect(rec?.primary.key).not.toBe("aiAgent");
+  });
+
   it("nessuna risposta ancora data (nemmeno l'output atteso) non produce una raccomandazione", () => {
     expect(recommendTechnology({})).toBeNull();
   });

@@ -117,9 +117,10 @@ export default function TechSelectorChat({
   onRecommendation,
 }: {
   useCaseSummary?: string;
-  onUseResult: (summary: string) => void;
+  /** Se assente, il pulsante che copia il risultato non viene mostrato. */
+  onUseResult?: (summary: string) => void;
   /** Chiamata una sola volta, alla prima comparsa del risultato. */
-  onReady?: () => void;
+  onReady?: (recommendation: TechnologyRecommendation | null, answers: FeasibilityAnswerMap) => void;
   /** Esito calcolato e risposte su cui si basa, a ogni aggiornamento (serve al PDF finale). */
   onRecommendation?: (recommendation: TechnologyRecommendation, answers: FeasibilityAnswerMap) => void;
 }) {
@@ -149,7 +150,7 @@ export default function TechSelectorChat({
   // Segnala il completamento una sola volta: onReady non deve richiamarsi ad
   // ogni turno successivo, solo al primo risultato calcolato.
   useEffect(() => {
-    if (complete && recommendation) onReady?.();
+    if (complete) onReady?.(recommendation, answers);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [complete]);
 
@@ -415,16 +416,27 @@ export default function TechSelectorChat({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              onUseResult(composeSummary(recommendation));
-              setApplied(true);
-            }}
-            className="mt-4 flex items-center gap-2 rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-violet-800"
-          >
-            <Wand2 size={16} /> {applied ? "Aggiornato nelle tue considerazioni" : "Usa questo risultato nelle tue considerazioni"}
-          </button>
+          {onUseResult && (
+            <button
+              type="button"
+              onClick={() => {
+                onUseResult(composeSummary(recommendation));
+                setApplied(true);
+              }}
+              className="mt-4 flex items-center gap-2 rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-violet-800"
+            >
+              <Wand2 size={16} /> {applied ? "Aggiornato nelle tue considerazioni" : "Usa questo risultato nelle tue considerazioni"}
+            </button>
+          )}
+        </section>
+      )}
+
+      {complete && !recommendation && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">Non è possibile indicare una tecnologia con le risposte date</p>
+          <p className="mt-1">
+            Non è ancora chiaro che cosa dovrebbe produrre la soluzione. Chiarisci questo punto con il tuo gruppo o con il facilitatore: i consigli qui sotto ne terranno conto.
+          </p>
         </section>
       )}
     </div>

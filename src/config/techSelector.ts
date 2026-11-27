@@ -595,7 +595,7 @@ export function recommendTechnology(answers: FeasibilityAnswerMap): TechnologyRe
 
   const top = scored[0];
   const second = scored[1];
-  if (!top || top.score <= 0) return null;
+  if (!top || top.score <= 0) return fallbackRecommendation(answers);
 
   const gap = top.score - (second?.score ?? 0);
   const unknowns = unknownCount(answers);
@@ -628,6 +628,55 @@ export function recommendTechnology(answers: FeasibilityAnswerMap): TechnologyRe
     };
   }
 
+  return recommendation;
+}
+
+/**
+ * Famiglia indicativa per ciascun output atteso, usata solo quando le altre
+ * risposte (spesso "non lo so") non bastano a far emergere un segnale: invece
+ * di non dire nulla, si dà un'indicazione provvisoria a fattibilità bassa con
+ * i prerequisiti tutti da verificare. Il multi-step va su RPA e non su AI
+ * Agent: l'agente richiede più segnali insieme (vedi MIN_POSITIVE_SIGNALS).
+ */
+const FALLBACK_BY_OUTPUT: Record<string, { key: TechnologyFamilyKey; alternative?: TechnologyFamilyKey }> = {
+  categoria: { key: "mlClassification" },
+  numero: { key: "mlRegression" },
+  pattern: { key: "mlClustering" },
+  suggerimento: { key: "mlRecommendation" },
+  generazione: { key: "genAI" },
+  analisiDecisione: { key: "decisionSupport" },
+  automazioneAzione: { key: "rpa" },
+  processoMultiStep: { key: "rpa", alternative: "aiAgent" },
+};
+
+function fallbackRecommendation(answers: FeasibilityAnswerMap): TechnologyRecommendation | null {
+  const output = answers.outputAtteso?.value;
+  const entry = typeof output === "string" ? FALLBACK_BY_OUTPUT[output] : undefined;
+  if (!entry) return null;
+  const family = TECHNOLOGY_FAMILIES[entry.key];
+  const recommendation: TechnologyRecommendation = {
+    primary: {
+      key: entry.key,
+      label: family.label,
+      confidence: "bassa",
+      reasons: [
+        family.whenToUse,
+        "Indicazione provvisoria: si basa soprattutto sull'output atteso, perché molte risposte sono rimaste da verificare.",
+      ],
+      prerequisitesPresent: family.prerequisites.filter((p) => p.check(answers)).map((p) => p.text),
+      prerequisitesToVerify: family.prerequisites.filter((p) => !p.check(answers)).map((p) => p.text),
+      mainRisk: family.mainRisk,
+      mvpApproach: family.mvpApproach,
+    },
+  };
+  if (entry.alternative) {
+    const alt = TECHNOLOGY_FAMILIES[entry.alternative];
+    recommendation.alternative = {
+      key: entry.alternative,
+      label: alt.label,
+      whatWouldDecide: "Da considerare se il sistema deve scegliere da solo i passaggi e agire sui sistemi tramite API, con controlli sulle autorizzazioni.",
+    };
+  }
   return recommendation;
 }
 

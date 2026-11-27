@@ -577,20 +577,6 @@ export async function downloadPriorityPdf(input: PriorityPdfInput) {
     }
   }
 
-  // --- Considerazioni del partecipante -------------------------------------
-
-  if (input.reflection?.text.trim()) {
-    sectionTitle("Le tue considerazioni", 50);
-    const lines = wrap(input.reflection.text, 10, "italic", contentWidth - 18);
-    // Il filetto verticale accompagna il testo pagina per pagina.
-    for (const line of lines) {
-      ensure(lineH(10));
-      fill(RULE);
-      pdf.rect(left, y, 2.5, lineH(10), "F");
-      y = drawLines([line], left + 14, y, 10, "italic", TEXT);
-    }
-  }
-
   // --- Consigli e prossimi passi -------------------------------------------
 
   if (input.advice && input.reflection) {

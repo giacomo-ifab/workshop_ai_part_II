@@ -1,11 +1,10 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { AlertTriangle, Bot, CheckCircle2, FileCheck2, FileDown, Lock, LoaderCircle, Pencil, Save, ShieldAlert, Sparkles } from "lucide-react";
+import { FormEvent, useRef, useState } from "react";
+import { AlertTriangle, Bot, CheckCircle2, FileCheck2, FileDown, Lock, LoaderCircle, Pencil, RefreshCw, Save, ShieldAlert, Sparkles } from "lucide-react";
 import { PRIORITY_DIMENSIONS, PRIORITY_LEVELS } from "@/config/priorityFramework";
 import { submitPriorityEvaluation, submitPriorityReflection } from "@/lib/clientApi";
 import TechSelectorChat from "./TechSelectorChat";
-import { MicButton, useDictation } from "./VoiceInput";
 import { downloadPriorityPdf } from "@/lib/priorityPdf";
 import { arePriorityScores, evaluatePriority, getPriorityScorePresentation } from "@/lib/priorityScoring";
 import {
@@ -236,25 +235,18 @@ export default function Step5Priority({
   onSubmissionSaved: (submission: Submission) => void;
 }) {
   const [exporting, setExporting] = useState(false);
-  const [reflectionText, setReflectionText] = useState(reflection?.text ?? "");
   const [requestingAdvice, setRequestingAdvice] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editingEvaluation, setEditingEvaluation] = useState(false);
-  // L'assistente tecnologia è un passaggio obbligatorio prima delle considerazioni:
-  // resta sbloccato per sempre una volta raggiunto, e per chi aveva già inviato la
-  // considerazione prima che questo passaggio esistesse (non li si blocca a ritroso).
+  // L'assistente tecnologia è un passaggio obbligatorio prima dei consigli IA:
+  // chi li ha già ricevuti (anche in una visita precedente) lo trova completato.
   const [techReady, setTechReady] = useState(Boolean(reflection));
+  // I consigli si generano da soli una volta sola per visita, al termine dell'assistente.
+  const adviceRequested = useRef(false);
   // Esito dell'assistente tecnologia, per la sezione "Tecnologia suggerita" del PDF.
   const [technology, setTechnology] = useState<
     { recommendation: TechnologyRecommendation; answers: FeasibilityAnswerMap } | undefined
   >(undefined);
-  // Dettatura vocale delle considerazioni: stesso microfono usato altrove
-  // nell'app (Step 4, assistente tecnologia). L'hook va chiamato qui, prima
-  // di qualunque return anticipato, per rispettare le regole degli hook.
-  const reflectionDictation = useDictation((text) => {
-    setReflectionText((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text).slice(0, 3000));
-  });
 
   if (!block2?.values || Object.keys(block2.values).length === 0) {
     return (
@@ -288,12 +280,6 @@ export default function Step5Priority({
     .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
     .join(" ");
 
-  function applyTechResult(summary: string) {
-    setReflectionText((prev) => {
-      const resto = prev.trim();
-      return resto ? `${summary}${resto}` : summary;
-    });
-  }
 
   async function exportPdf() {
     setExporting(true);
@@ -313,24 +299,46 @@ export default function Step5Priority({
     }
   }
 
-  async function handleReflectionSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    reflectionDictation.stop();
+  /**
+   * I consigli IA partono dall'esito dell'assistente tecnologia, senza chiedere
+   * al partecipante una considerazione scritta. Il testo passa dalla stessa API
+   * di prima (priority-reflection), così facilitatore e PDF restano invariati.
+   */
+  async function generateAdvice(recommendation: TechnologyRecommendation | null) {
     setRequestingAdvice(true);
     setError(null);
-    setFeedback(null);
+    const text = recommendation
+      ? [
+          `Esito del Technology Feasibility Assessment: tecnologia consigliata ${recommendation.primary.label} (fattibilità ${recommendation.primary.confidence}).`,
+          recommendation.primary.reasons.length ? `Motivi: ${recommendation.primary.reasons.join(" ")}` : "",
+          recommendation.primary.prerequisitesToVerify.length
+            ? `Prerequisiti da verificare: ${recommendation.primary.prerequisitesToVerify.join("; ")}.`
+            : "",
+          recommendation.alternative ? `Alternativa da considerare: ${recommendation.alternative.label}.` : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .slice(0, 3000)
+      : "Technology Feasibility Assessment completato senza una tecnologia chiara: molte risposte sono rimaste da verificare.";
     try {
-      const response = await submitPriorityReflection(code, participantId, reflectionText);
+      const response = await submitPriorityReflection(code, participantId, text);
       onSubmissionSaved(response.submission);
-      setFeedback(
-        response.adviceGenerated
-          ? "Considerazione salvata. I consigli IA sono stati generati tenendone conto."
-          : response.warning ?? "Considerazione salvata."
-      );
+      if (!response.adviceGenerated) {
+        setError(response.warning ?? "I consigli IA non sono ancora disponibili. Riprova tra poco.");
+      }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Non è stato possibile salvare la considerazione");
+      setError(caught instanceof Error ? caught.message : "Non è stato possibile generare i consigli IA");
     } finally {
       setRequestingAdvice(false);
+    }
+  }
+
+  function handleTechReady(recommendation: TechnologyRecommendation | null, answers: FeasibilityAnswerMap) {
+    setTechReady(true);
+    if (recommendation) setTechnology({ recommendation, answers });
+    if (!adviceRequested.current) {
+      adviceRequested.current = true;
+      void generateAdvice(recommendation);
     }
   }
 
@@ -435,97 +443,43 @@ export default function Step5Priority({
           )}
         </div>
         <p className="mt-1 text-sm text-ifab-text-muted">
-          Prima di scrivere le tue considerazioni devi parlare — a voce o scrivendo — con questo assistente: parte dal problema (non dalla tecnologia), ti fa poche domande mirate su dati, processo e autonomia richiesta, e stabilisce quale tecnologia è davvero adatta e quanto lo use case è fattibile.
+          Prima di ricevere i consigli dell&apos;IA devi parlare — a voce o scrivendo — con questo assistente: parte dal problema (non dalla tecnologia), ti fa poche domande mirate su dati, processo e autonomia richiesta, e stabilisce quale tecnologia è davvero adatta e quanto lo use case è fattibile.
         </p>
         <div className="mt-4">
           <TechSelectorChat
             useCaseSummary={useCaseSummary || undefined}
-            onUseResult={applyTechResult}
-            onReady={() => setTechReady(true)}
+            onReady={handleTechReady}
             onRecommendation={(recommendation, answers) => setTechnology({ recommendation, answers })}
           />
         </div>
       </section>
 
-      {techReady ? (
-        <form onSubmit={handleReflectionSubmit} className="rounded-xl border border-ifab-blue/30 bg-blue-50/50 p-5">
-          <h3 className="font-semibold text-ifab-navy">Prima i tuoi pensieri</h3>
-          <p className="mt-1 text-sm text-ifab-text-muted">
-            Prima di leggere i consigli dell&apos;IA, ripensa a tutto il percorso fatto finora. Può aiutarti rispondere a queste domande:
-          </p>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ifab-text-muted">
-            <li>Tra i processi emersi finora, quali ti sono risultati più chiari? In quali hai avuto più interesse, e perché?</li>
-            <li>Ti sono sorte perplessità o dubbi — sui dati, sull&apos;impatto stimato, sui rischi o sulla fattibilità?</li>
-            <li>Cosa condividi della valutazione appena fatta, e cosa invece ti sorprende?</li>
-          </ul>
-          <label htmlFor="priority-reflection" className="mt-4 block text-sm font-medium text-ifab-text">
-            Le tue considerazioni
-          </label>
-          <div className="mt-2 flex items-start gap-2">
-            <textarea
-              id="priority-reflection"
-              value={reflectionText}
-              onChange={(event) => setReflectionText(event.target.value.slice(0, 3000))}
-              rows={5}
-              minLength={10}
-              maxLength={3000}
-              required
-              disabled={requestingAdvice}
-              placeholder={
-                reflectionDictation.listening
-                  ? "Sto ascoltando: parla pure..."
-                  : "Per esempio: condivido il punteggio di impatto, ma prima dell'MVP dobbiamo verificare..."
-              }
-              className="w-full rounded-lg border border-ifab-border bg-white px-3 py-2 text-sm text-ifab-text outline-none transition focus:border-ifab-blue focus:ring-2 focus:ring-ifab-blue/20 disabled:opacity-60"
-            />
-            <MicButton dictation={reflectionDictation} disabled={requestingAdvice} />
-          </div>
-          {reflectionDictation.interim && (
-            <p className="mt-1.5 px-1 text-xs italic text-ifab-text-muted">{reflectionDictation.interim}</p>
-          )}
-          {reflectionDictation.error && <p className="mt-1.5 px-1 text-xs text-amber-700">{reflectionDictation.error}</p>}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-ifab-text-muted">{reflectionText.length}/3000 caratteri</span>
-            <button
-              type="submit"
-              disabled={requestingAdvice || reflectionText.trim().length < 10}
-              className="flex items-center gap-2 rounded-lg bg-ifab-navy px-4 py-2 text-sm font-semibold text-white transition hover:bg-ifab-blue disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {requestingAdvice ? <LoaderCircle className="animate-spin" size={16} /> : <Sparkles size={16} />}
-              {requestingAdvice
-                ? "Sto preparando i consigli..."
-                : advice
-                  ? "Aggiorna e rigenera i consigli"
-                  : reflection
-                    ? "Riprova a generare i consigli"
-                    : "Invia e scopri i consigli IA"}
-            </button>
-          </div>
-          {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
-          {feedback && <p role="status" className="mt-3 text-sm text-emerald-700">{feedback}</p>}
-        </form>
-      ) : (
-        <div className="flex items-center gap-3 rounded-xl border border-dashed border-ifab-border bg-white p-5 text-sm text-ifab-text-muted">
-          <Lock size={18} className="shrink-0 text-ifab-text-muted" />
-          <span>
-            <strong className="text-ifab-navy">Completa prima la conversazione con l&apos;assistente qui sopra.</strong> Ti aiuta a individuare l&apos;ambito tecnologico e il tipo di IA più adatti: solo dopo puoi scrivere le tue considerazioni finali.
-          </span>
+      <section className="rounded-xl border border-ifab-border bg-white p-5">
+        <h3 className="text-sm font-semibold text-ifab-navy">Indicazione del framework</h3>
+        <p className="mt-2 text-sm text-ifab-text">{result.action}</p>
+        <p className="mt-2 text-sm text-ifab-text-muted">{result.quadrantStrategy}</p>
+      </section>
+
+      {requestingAdvice ? (
+        <div className="flex items-center gap-3 rounded-xl border border-violet-200 bg-violet-50 p-5 text-sm text-violet-900">
+          <LoaderCircle className="animate-spin" size={18} /> Sto preparando i consigli dell&apos;IA...
         </div>
-      )}
-
-      {reflection && (
-        <section className="rounded-xl border border-ifab-border bg-white p-5">
-          <h3 className="text-sm font-semibold text-ifab-navy">Indicazione del framework</h3>
-          <p className="mt-2 text-sm text-ifab-text">{result.action}</p>
-          <p className="mt-2 text-sm text-ifab-text-muted">{result.quadrantStrategy}</p>
-        </section>
-      )}
-
-      {advice && reflection ? (
+      ) : advice && reflection ? (
         <section className="rounded-xl border border-violet-200 bg-violet-50 p-5">
-          <div className="flex items-center gap-2 text-violet-900">
-            <Sparkles size={18} />
-            <h3 className="font-semibold">Consigli dell&apos;IA dopo la tua considerazione</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2 text-violet-900">
+              <Sparkles size={18} />
+              <h3 className="font-semibold">Consigli dell&apos;IA</h3>
+            </span>
+            {techReady && (
+              <button
+                type="button"
+                onClick={() => void generateAdvice(technology?.recommendation ?? null)}
+                className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-violet-800 transition hover:bg-violet-100"
+              >
+                <RefreshCw size={13} /> Rigenera
+              </button>
+            )}
           </div>
           <p className="mt-3 text-sm text-violet-950">{advice.summary}</p>
           <div className="mt-4 grid gap-4 md:grid-cols-3">
@@ -543,13 +497,23 @@ export default function Step5Priority({
             ))}
           </div>
         </section>
-      ) : reflection ? (
-        <div className="rounded-xl border border-dashed border-violet-300 bg-white p-5 text-sm text-ifab-text-muted">
-          La tua considerazione è salvata. Usa il pulsante qui sopra per generare i consigli IA quando il servizio è disponibile.
+      ) : techReady ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-violet-300 bg-white p-5 text-sm text-ifab-text-muted">
+          <span role={error ? "alert" : undefined} className={error ? "text-red-700" : undefined}>
+            {error ?? "I consigli dell'IA non sono ancora stati generati."}
+          </span>
+          <button
+            type="button"
+            onClick={() => void generateAdvice(technology?.recommendation ?? null)}
+            className="flex items-center gap-2 rounded-lg bg-ifab-navy px-4 py-2 text-sm font-semibold text-white transition hover:bg-ifab-blue"
+          >
+            <Sparkles size={16} /> Genera i consigli IA
+          </button>
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-ifab-border bg-white p-5 text-center text-sm text-ifab-text-muted">
-          🔒 I consigli IA saranno disponibili soltanto dopo la tua considerazione.
+        <div className="flex items-center gap-3 rounded-xl border border-dashed border-ifab-border bg-white p-5 text-sm text-ifab-text-muted">
+          <Lock size={18} className="shrink-0" />
+          <span>I consigli dell&apos;IA compaiono qui appena completi la conversazione con l&apos;assistente qui sopra.</span>
         </div>
       )}
     </div>
